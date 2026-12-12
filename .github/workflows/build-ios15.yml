@@ -118,7 +118,11 @@ jobs:
         run: ./deps/build_ish.sh
 
       - name: Alpine rootfs
-        run: ./deps/prepare_alpine_rootfs.sh
+        # prepare_alpine_rootfs.sh 需要 deps/ish/build-native 里的 fakefsify，
+        # 而 iSH 步骤在缓存命中时会被跳过，所以这里补一次构建。
+        run: |
+          if [ ! -d deps/ish/build-native ]; then ./deps/build_ish.sh; fi
+          ./deps/prepare_alpine_rootfs.sh
 
       - name: rclone
         if: steps.native-cache.outputs.cache-hit != 'true'
