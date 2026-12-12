@@ -173,16 +173,47 @@ jobs:
           set -euo pipefail
           APP="build/dd/Build/Products/Release-iphoneos/Minis.app"
           test -d "$APP"
+
+          # 1) 框架先自签名
           find "$APP/Frameworks" -maxdepth 1 -name '*.framework' -print0 |
             while IFS= read -r -d '' fw; do codesign --force --sign - --timestamp=none "$fw"; done
-          codesign --force --sign - --timestamp=none --entitlements src/ios/ShareExtension/ShareExtension.entitlements "$APP/PlugIns/MinisShare.appex"
-          codesign --force --sign - --timestamp=none --entitlements src/ios/FileProvider/FileProvider.entitlements "$APP/PlugIns/MinisFileProvider.appex"
-          codesign --force --sign - --timestamp=none --entitlements src/ios/AgentWidget/AgentWidget.entitlements "$APP/PlugIns/AgentWidgetExtension.appex"
+
+          # 2) 丢掉 minos 高于 15.2 的 appex。AgentWidget 是 App Intents (iOS 16)
+          #    写的，不可能降到 15.2；留着它会让 iOS 15 装不上整个 App。
+          for ext in "$APP"/PlugIns/*.appex; do
+            [ -d "$ext" ] || continue
+            bin=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$ext/Info.plist" 2>/dev/null || true)
+            [ -n "$bin" ] || bin=$(basename "$ext" .appex)
+            minos=$(otool -l "$ext/$bin" 2>/dev/null | awk '/minos/{print $2; exit}')
+            echo "[appex] $(basename "$ext") binary=$bin minos=${minos:-unknown}"
+            if [ -n "$minos" ] && [ "$minos" != "15.2" ]; then
+              echo "::warning::dropping $(basename "$ext") (minos=$minos > 15.2)"
+              rm -rf "$ext"
+            fi
+          done
+
+          # 3) 剩下的 appex 按各自 entitlements 重签，最后签宿主 App
+          for ext in "$APP"/PlugIns/*.appex; do
+            [ -d "$ext" ] || continue
+            case "$(basename "$ext")" in
+              MinisShare.appex) ent="src/ios/ShareExtension/ShareExtension.entitlements" ;;
+              MinisFileProvider.appex) ent="src/ios/FileProvider/FileProvider.entitlements" ;;
+              AgentWidgetExtension.appex) ent="src/ios/AgentWidget/AgentWidget.entitlements" ;;
+              *) ent="" ;;
+            esac
+            if [ -n "$ent" ]; then
+              codesign --force --sign - --timestamp=none --entitlements "$ent" "$ext"
+            else
+              codesign --force --sign - --timestamp=none "$ext"
+            fi
+          done
           codesign --force --sign - --timestamp=none --entitlements src/ios/Minis.entitlements "$APP"
+
           rm -rf Payload Minis-iOS15.2.ipa
           mkdir Payload
           cp -R "$APP" Payload/
           zip -qry Minis-iOS15.2.ipa Payload
+          ls -lh Minis-iOS15.2.ipa
           codesign -d --entitlements :- "$APP" 2>/dev/null | head -40
           file "$APP/Minis"
           otool -l "$APP/Minis" | grep -A3 LC_BUILD_VERSION | head -8
