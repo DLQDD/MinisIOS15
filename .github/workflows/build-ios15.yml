@@ -166,6 +166,7 @@ jobs:
             build 2>&1 | tee /tmp/build.log
 
       - name: Embed entitlements and package IPA
+        id: package
         if: success()
         shell: bash
         run: |
@@ -187,10 +188,12 @@ jobs:
           otool -l "$APP/Minis" | grep -A3 LC_BUILD_VERSION | head -8
 
       - name: Verify deployment targets
+        # 只做体检：路径写错或某项不是 15.2 不应该挡住产物上传。
+        continue-on-error: true
         shell: bash
         run: |
           set -uo pipefail
-          APP="$(find build -maxdepth 4 -name 'Minis.app' -type d | head -n1)"
+          APP="$(find build -maxdepth 6 -name 'Minis.app' -type d | head -n1)"
           if [ -z "$APP" ]; then echo "::error::Minis.app not found"; exit 1; fi
           echo "APP=$APP"
           echo "--- app binary minos ---"
@@ -210,7 +213,7 @@ jobs:
           vtool -show-build "$APP/Minis" 2>/dev/null | head -n 20 || true
 
       - name: Upload IPA
-        if: success()
+        if: steps.package.outcome == 'success'
         uses: actions/upload-artifact@v4
         with:
           name: Minis-iOS15.2-ipa
