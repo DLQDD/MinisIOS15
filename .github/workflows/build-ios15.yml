@@ -260,7 +260,7 @@ jobs:
         shell: bash
         run: |
           set -uo pipefail
-          F=repo/Minis-iOS15.2.ipa
+          F=Minis-iOS15.2.ipa
           ls -lh "$F"
           {
             echo "### IPA mirrors"
