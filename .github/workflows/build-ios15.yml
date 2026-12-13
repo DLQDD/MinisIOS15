@@ -264,14 +264,18 @@ jobs:
           ls -lh "$F"
           {
             echo "### IPA mirrors"
-            L=$(curl -sS --max-time 600 -F "reqtype=fileupload" -F "time=72h" \
-                 -F "fileToUpload=@$F" https://litterbox.catbox.moe/resources/internals/api.php || true)
-            echo "litterbox: $L"
-            T=$(curl -sS --max-time 600 -F "file=@$F" https://tmpfiles.org/api/v1/upload || true)
-            echo "tmpfiles: $T"
-            Z=$(curl -sS --max-time 600 -F "file=@$F" https://0x0.st || true)
-            echo "zeroxzero: $Z"
-          } | tee /tmp/mirrors.txt
+            BIN="minisios15-$(date +%s)"
+            curl -sS --max-time 900 -X POST --data-binary "@$F" \
+                 -H "filename: $F" -H "bin: $BIN" https://filebin.net/ || true
+            echo "filebin: https://filebin.net/$BIN/$F"
+            SRV=$(curl -sS --max-time 60 https://api.gofile.io/servers \
+                  | sed -n 's/.*"name":"\([^"]*\)".*/\1/p' | head -n1)
+            echo "gofile server: $SRV"
+            if [ -n "$SRV" ]; then
+              curl -sS --max-time 900 -F "file=@$F" "https://$SRV.gofile.io/contents/uploadfile" || true
+              echo
+            fi
+          } 2>&1 | tee /tmp/mirrors.txt
           { echo '```'; cat /tmp/mirrors.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Error summary
