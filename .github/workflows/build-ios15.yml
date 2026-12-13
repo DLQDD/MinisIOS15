@@ -251,6 +251,29 @@ jobs:
           path: repo/Minis-iOS15.2.ipa
           retention-days: 7
 
+      - name: Mirror IPA to fast CDN
+        # GitHub 的 artifact 下载在本机只跑到 5 KB/s（83MB 要好几个小时），
+        # 但普通 CDN 能到 800 KB/s。这里顺手把包推到几个免登录的临时网盘，
+        # 哪个能下就用哪个。失败不影响产物。
+        if: steps.package.outcome == 'success'
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -uo pipefail
+          F=repo/Minis-iOS15.2.ipa
+          ls -lh "$F"
+          {
+            echo "### IPA mirrors"
+            L=$(curl -sS --max-time 600 -F "reqtype=fileupload" -F "time=72h" \
+                 -F "fileToUpload=@$F" https://litterbox.catbox.moe/resources/internals/api.php || true)
+            echo "litterbox: $L"
+            T=$(curl -sS --max-time 600 -F "file=@$F" https://tmpfiles.org/api/v1/upload || true)
+            echo "tmpfiles: $T"
+            Z=$(curl -sS --max-time 600 -F "file=@$F" https://0x0.st || true)
+            echo "zeroxzero: $Z"
+          } | tee /tmp/mirrors.txt
+          { echo '```'; cat /tmp/mirrors.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+
       - name: Error summary
         if: failure()
         shell: bash
