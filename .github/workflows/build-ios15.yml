@@ -52,6 +52,30 @@ jobs:
           git -C repo log -1 --format='%h %s'
           echo "SRC_SHA=$(git -C repo rev-parse HEAD)" >> "$GITHUB_ENV"
 
+      - name: Normalize source mtimes (deterministic)
+        # git clone 会把所有文件写成同一时刻，DerivedData 缓存因此永远被判定为过期，
+        # 增量编译失效（实测：缓存命中后仍然要重编 20 分钟）。
+        # 把每个文件的 mtime 定成它自己内容的哈希值：内容不变 → mtime 不变 →
+        # 上一次编译记录对得上；内容变了 → mtime 变 → 只重编这一个文件。
+        working-directory: .
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import hashlib, os, pathlib
+          n = 0
+          for p in pathlib.Path('repo').rglob('*'):
+              if not p.is_file():
+                  continue
+              try:
+                  h = int(hashlib.md5(p.read_bytes()).hexdigest()[:8], 16)
+              except OSError:
+                  continue
+              t = 946684800 + (h % 200000000)   # 2000-01-01 起的稳定伪时间
+              os.utime(p, (t, t))
+              n += 1
+          print('normalized', n, 'files')
+          PY
+
       - name: Select Xcode
         shell: bash
         run: |
@@ -159,6 +183,9 @@ jobs:
           p.write_text(text)
           PY
           grep -n 'IPHONEOS_DEPLOYMENT_TARGET' src/ios/Minis.xcodeproj/project.pbxproj
+          # 刚改过的工程文件/配置文件也定一个固定旧 mtime，否则每次都被当成“工程变了”。
+          touch -t 200001010000 src/ios/Minis.xcodeproj/project.pbxproj
+          touch -t 200001010000 src/ios/Configs/ProviderCustomization.xcconfig
 
       - name: Restore build cache (DerivedData)
         # 23 分钟的编译是总耗时的大头。缓存上一次的 DerivedData 让刷改一个文件
