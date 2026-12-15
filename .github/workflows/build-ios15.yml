@@ -50,6 +50,7 @@ jobs:
           set -euo pipefail
           git clone --depth 1 --branch "${{ inputs.ref || 'main' }}" "$SRC_REPO" repo
           git -C repo log -1 --format='%h %s'
+          echo "SRC_SHA=$(git -C repo rev-parse HEAD)" >> "$GITHUB_ENV"
 
       - name: Select Xcode
         shell: bash
@@ -146,14 +147,34 @@ jobs:
           import pathlib, re
           p = pathlib.Path('src/ios/Minis.xcodeproj/project.pbxproj')
           text = p.read_text()
-          for config in ['E51000070', 'E51000071', 'E51000072', 'E51000073']:
+          # E51000070-73: Minis 主 target；E5E000070/071: MinisShare。
+          # AgentWidgetExtension (E5H000070/071) 用 App Intents，整个框架 iOS16 才有，
+          # 降了也编不过，继续留在 16.2 并在打包时剔除；FileProvider 的源码整体
+          # 标了 @available(iOS 16.0, *)，同理保留在 16+。
+          for config in ['E51000070', 'E51000071', 'E51000072', 'E51000073',
+                         'E5E000070', 'E5E000071']:
               pattern = r'(' + config + r' /\* (?:Debug|Release) \*/ = \{.*?IPHONEOS_DEPLOYMENT_TARGET = )[^;]+;'
               text, count = re.subn(pattern, r'\g<1>15.2;', text, flags=re.S)
               assert count == 1, (config, count)
           p.write_text(text)
           PY
+          grep -n 'IPHONEOS_DEPLOYMENT_TARGET' src/ios/Minis.xcodeproj/project.pbxproj
+
+      - name: Restore build cache (DerivedData)
+        # 23 分钟的编译是总耗时的大头。缓存上一次的 DerivedData 让刷改一个文件
+        # 的迭代变成增量编译；key 带源码 SHA，restore-keys 落到最近一次的缓存。
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            repo/build/dd/Build
+            repo/build/dd/SourcePackages
+            repo/build/dd/ModuleCache.noindex
+          key: dd-${{ runner.os }}-${{ inputs.xcode }}-v1-${{ env.SRC_SHA }}
+          restore-keys: |
+            dd-${{ runner.os }}-${{ inputs.xcode }}-v1-
 
       - name: Build app (iOS 15.2)
+        id: build
         shell: bash
         run: |
           set -euo pipefail
@@ -164,6 +185,16 @@ jobs:
             SWIFT_ACTIVE_COMPILATION_CONDITIONS='$(inherited) IOS15_BUILD' \
             OTHER_SWIFT_FLAGS='$(inherited) -Xfrontend -solver-expression-time-threshold=20000' \
             build 2>&1 | tee /tmp/build.log
+
+      - name: Save build cache (DerivedData)
+        if: steps.build.outcome == 'success'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            repo/build/dd/Build
+            repo/build/dd/SourcePackages
+            repo/build/dd/ModuleCache.noindex
+          key: dd-${{ runner.os }}-${{ inputs.xcode }}-v1-${{ env.SRC_SHA }}
 
       - name: Embed entitlements and package IPA
         id: package
