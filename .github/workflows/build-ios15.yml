@@ -196,9 +196,9 @@ jobs:
             repo/build/dd/Build
             repo/build/dd/SourcePackages
             repo/build/dd/ModuleCache.noindex
-          key: dd-${{ runner.os }}-${{ inputs.xcode }}-v1-${{ env.SRC_SHA }}
+          key: dd2-${{ runner.os }}-${{ inputs.xcode }}-${{ env.SRC_SHA }}
           restore-keys: |
-            dd-${{ runner.os }}-${{ inputs.xcode }}-v1-
+            dd2-${{ runner.os }}-${{ inputs.xcode }}-
 
       - name: Build app (iOS 15.2)
         id: build
@@ -221,7 +221,7 @@ jobs:
             repo/build/dd/Build
             repo/build/dd/SourcePackages
             repo/build/dd/ModuleCache.noindex
-          key: dd-${{ runner.os }}-${{ inputs.xcode }}-v1-${{ env.SRC_SHA }}
+          key: dd2-${{ runner.os }}-${{ inputs.xcode }}-${{ env.SRC_SHA }}
 
       - name: Embed entitlements and package IPA
         id: package
